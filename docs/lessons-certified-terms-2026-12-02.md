@@ -1,6 +1,6 @@
 # Lessons-Learned Codification — Certified Terms (2026-12-02)
 
-**Dual form.** This document is the human-readable rendering of `src/ontos/data/lessons-terms.json`; the JSON is the source of truth and this rendering is generated from it — the pair is verified consistent (62/62 terms, names matching) at commit time. In Ontos terms: these are CERTIFIED terms (certifier David, 2026-12-02), served with their provenance preserved.
+**Dual form.** This document is the human-readable rendering of `src/ontos/data/lessons-terms.json`; the JSON is the source of truth and this rendering is generated from it — the pair is verified consistent (65/65 terms, names matching) at commit time. In Ontos terms: these are CERTIFIED terms (certifier David, 2026-12-02), served with their provenance preserved.
 
 **Certification.** Certified by David, 2026-12-02 — *"i certify the terms, no push back."* All 62 terms certified: no disputes, no drops. This certification is the `certify` step of the organizational-cognition loop (collect → certify → analyze → improve → measure): the LLM proposed the terms in the source draft; David certified them; only certified terms are served.
 
@@ -449,6 +449,27 @@
 - **Status:** PROSE-ONLY — the journal exists and is kept; nothing checks that a fix lane wrote its entry.
 - **Proposed check:** fix-lane completion reports link their build-journal entry (pairs with term 37's generalization line).
 - **Certification:** CERTIFIED — David, 2026-12-02 (original provenance: CERTIFIED).
+
+### 63. byte-perfect-wrong-permissions
+- **Definition:** A file whose bytes verify exactly against its source or sealed hash while its permissions deny its consumer access: every integrity check passes and the surface still returns 403. A hash match proves the content is right, never that it can be reached; when a verified file fails its consumer, the defect lives in the access layer — mode, owner, ACL, or a parent directory's traverse bit — not in the bytes.
+- **Provenance:** OBSERVED — 2026-12-03, llmdevsecops.ai on park-1: exhibition-ergo.html sat at mode 660 root:root with sha256 identical to the sealed card (d7e3dbd0) while nginx returned 403 to every visitor, including click-throughs from the CybrSec Media review; 112 model reading pages and the Google Search Console verification file carried the same mode. Host-side recurrence of the term 61 class (the 2026-11-08 instance was source-tree side).
+- **Status:** PROSE-ONLY — named 2026-12-03 at David's direction after the class's second occurrence; the guard is term 64's fetch test, proposed and not yet enacted in the publish path.
+- **Proposed check:** caught from the consumer side by term 64's availability fetch; caught at the source by term 61's proposed publish-path mode assertion (still unenacted).
+- **Certification:** CERTIFIED — David, 2026-12-03 (original provenance: OBSERVED).
+
+### 64. file-availability-verification
+- **Definition:** A file counts as available only when a test fetches it through the path its consumer uses — over the serving stack, from outside the host — and receives success plus the expected bytes. Existence, size, mode, and hash read on the host filesystem are integrity evidence, not availability evidence; availability is proven by a fetch, never by a stat.
+- **Provenance:** CERTIFIED — David's direction 2026-12-03, issued during the exhibition-ergo.html 403 repair: one term for the defect (term 63) and one for this test. Generalizes term 15 (served-bytes-verification) and term 23 (verify-the-exact-seat) into a standing per-file publish gate.
+- **Status:** PROSE-ONLY — performed by hand 2026-12-03 (external fetches of the card, a model page, the verification file, and the /data/ gate, all returning their expected results after the fix); not yet a step in publish.sh or the sentinel.
+- **Proposed check:** publish and sentinel probe lists per site: fetch each public surface (home, current card, exhibition pages, a sample of model pages, verification files), assert HTTP 200 and, where a sealed hash exists, byte equality; any failure fails the publish. (Read-only production-surface check — same family as terms 15, 17, 40.)
+- **Certification:** CERTIFIED — David, 2026-12-03 (original provenance: CERTIFIED).
+
+### 65. proxy-surface-verification
+- **Definition:** The failure class where a thing is verified on a surface adjacent to the one its consumer actually uses — host filesystem instead of the served fetch, package state instead of served bytes, a worker's report instead of the delivered artifact — so every check passes while the consumer's experience fails. The checks are real; they are aimed one surface over.
+- **Provenance:** OBSERVED — the recurring failure class across the record: the 2026-11-09 ghost artifacts (files reported staged that were never written), the 2026-11-02 satellite postinst that left the old process serving while the package verified, and the 2026-12-03 exhibition card verified byte-perfect on the host while visitors received 403. Named as a class at David's direction, 2026-12-03.
+- **Status:** PROSE-ONLY — the class is named; its counter-discipline already exists as terms 1, 15, 23 and 64, applied by practice rather than by a class-level gate.
+- **Proposed check:** at any completion or verification claim, name the surface the consumer will use and confirm the evidence came from that surface; evidence drawn from a neighboring surface is reported as proxy evidence, not as verification.
+- **Certification:** CERTIFIED — David, 2026-12-03 (original provenance: OBSERVED).
 
 ---
 
