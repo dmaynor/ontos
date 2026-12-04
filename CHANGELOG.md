@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Test-driven development discipline in `CONTRIBUTING.md`: Ontos
+  adopts the Cheddar Verification invariants INV-060–062 by reference
+  and hash (per cheddar_framework ADR-002) — behaviour changes start
+  from a failing test; changes to term certification, the
+  deterministic query paths, or provenance output require a test that
+  fails without the change; pull requests show the red → green
+  transition.
+
 ## [0.1.0] - 2026-11-05
 
 The first release: slice 1 (the sample demo loop) plus slice 2, the APEX

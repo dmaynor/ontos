@@ -46,6 +46,59 @@ CI runs the test suite and both demos on pushes and pull requests. A
 change that breaks the demo or the gate has not landed until both are
 green again.
 
+## Test-driven development
+
+Ontos is governed as a Cheddar programme (see ADR-002 in
+[dmaynor/cheddar_framework](https://github.com/dmaynor/cheddar_framework)),
+and its test discipline has a single home there: the Verification
+invariants **INV-060–062** in that repo's `docs/invariants.md` —
+INV-060, test-first for behaviour changes; INV-061, completion claims
+cite red → green evidence; INV-062, a test that cannot fail is not
+evidence. The invariants are incorporated here by reference and hash —
+the same cross-reference discipline Ontos applies to certified terms —
+not copied, so the text cannot drift between the two repos:
+
+- Governing text: `docs/invariants.md` (INV-060–062), cheddar_framework
+  commit `105854533ffe6cca58dc2384c94a32471df0868e`, file SHA-256
+  `a44889ea3ed0277744236f220fa88833f667c3aefc2507d0145d92be73959419`
+- Governance record: `docs/adr/ADR-002-ontos-governed-as-cheddar-programme.md`,
+  cheddar_framework commit `c30b2a05dc47623be9a8914de2545636c86cd48e`,
+  file SHA-256
+  `14761d5e31341abe335b92634ab569bad3fad6f21b03700dc05dd7bd71ffe873`
+
+Discipline changes are made once, in Cheddar, and propagate by
+re-citation. A stale citation above is a defect of the same class as a
+stale certified-terms hash.
+
+How the invariants land in this repo:
+
+- **Failing test before code (INV-060).** A behaviour change starts as
+  a test that fails for the right reason: the behaviour is absent or
+  wrong. Then the smallest change that turns it green. If you cannot
+  write the failing test, you do not yet understand the change well
+  enough to make it.
+- **Certification and serving changes carry the strictest form.**
+  Deterministic serving and provenance are this project's core claims.
+  A change to term certification (state transitions, certifier
+  provenance, edit-returns-to-draft), to the deterministic query paths
+  (`ask`, the APEX ask shapes, SQL generation), or to provenance
+  output requires a test that fails without the change. Without that
+  prior red, the change does not land — however obvious the fix looks.
+- **Show the red → green transition (INV-061).** A pull request
+  description states what the new or changed test did before the
+  change — the failure it produced — and after. A green suite that
+  never went red is not evidence: it proves the tests pass, not that
+  they can fail.
+- **A test that cannot exercise its data says so loudly (INV-062).**
+  If a test cannot reach the fixture, dataset, or state it exists to
+  check, it says so in its output — it never passes silently over the
+  gap. A quietly skipped check is worse than no check, because it
+  reads as coverage.
+- **Negative controls are the standing example.** The gate tests
+  already work this way: an uncertified term must be refused, by name.
+  New gate-adjacent behaviour gets the same treatment — a test that
+  would catch the bypass, written before the path it guards exists.
+
 ## The one rule that is not negotiable
 
 The certification gate is the product. There is no flag, environment
@@ -78,8 +131,11 @@ that behaviour is deliberate and is not a bug.
 ## Pull request expectations
 
 - Keep the change scoped; unrelated refactors ride in their own PR.
-- Add or update tests for behaviour changes. Gate changes need a negative
-  control (a test that an uncertified term is refused).
+- Behaviour changes arrive test-first (see "Test-driven development"
+  above): the failing test lands with — or before — the change it
+  covers, and the PR description shows the red → green transition.
+  Gate changes need a negative control (a test that an uncertified
+  term is refused).
 - Run the demo (`ontos demo`, and `ontos demo-apex` if you touched the
   APEX dataset) and the full test suite before opening the PR, and say so
   in the PR description.

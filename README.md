@@ -253,6 +253,11 @@ a web UI.
 
 CI runs the test suite and the demo on pushes and pull requests.
 
+Development is test-driven: behaviour changes start from a failing
+test, and certification, deterministic-serving, and provenance changes
+require a test that fails without the change. See the test-driven
+development section of [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
