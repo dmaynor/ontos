@@ -167,7 +167,18 @@ It exposes:
   not serving), its open conflicts, and its resolved-conflict history;
 - `list_terms` — terms, optionally filtered by state; and
 - `list_conflict_history` — contradiction history as structured records
-  (open and resolved), the read surface for a later evaluation pass.
+  (open and resolved), the read surface for the evaluation pass;
+- `evaluate_conflicts` — the contradiction evaluation pass: clusters of
+  conflict history by shape, plus candidate suspected conflicts flagged
+  for a human (read-only — a candidate contests nothing); and
+- `export_guidance_corpus` — the guidance corpus built from conflict
+  history, for proposal-side consumers only.
+
+The evaluation pass (also `ontos evaluate` and `ontos corpus` on the
+CLI, plus a non-blocking pre-check warning inside `ontos certify`) is
+described in [docs/contradiction-evaluation.md](docs/contradiction-evaluation.md).
+It is proposal-side only: serving stays deterministic, and nothing it
+produces becomes certified, contested, or served without a human.
 
 The demo proves this surface with the official MCP Python SDK client, not by
 inspecting the server code.

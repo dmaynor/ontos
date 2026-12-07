@@ -15,6 +15,13 @@ the CLI uses. Tools:
   history kept distinct from its current state.
 - ``list_conflict_history`` - contradiction history as structured
   records (open and resolved), the read surface for later evaluation.
+- ``evaluate_conflicts`` - the contradiction evaluation pass: cluster
+  history by shape and flag candidate suspected conflicts in the
+  current certified set. Read-only and proposal-side: a candidate is
+  a flag for a human, never a contested state or a serving change.
+- ``export_guidance_corpus`` - the guidance corpus built from conflict
+  history (collided pairs, category, resolution outcome), for
+  proposal-side consumers only.
 - ``list_terms`` - list terms, optionally filtered by state.
 
 The store path comes from ``--store`` / the ONTOS_STORE environment
@@ -57,6 +64,25 @@ def build_server(store_path: str | Path) -> FastMCP:
         the read surface a later evaluation pass consumes. Read-only:
         nothing here can create, resolve, or delete a conflict."""
         return service.list_conflict_history(store_path, term)
+
+    @server.tool()
+    def evaluate_conflicts() -> dict:
+        """Run the contradiction evaluation pass over this store:
+        clusters of recorded conflict history by shape, candidate
+        suspected conflicts in the current certified set (each citing
+        the history entries that motivated it), and the guidance
+        corpus's status. Read-only: candidates are flags for a human -
+        nothing here contests, certifies, or changes a served answer."""
+        return service.evaluate_conflicts(store_path)
+
+    @server.tool()
+    def export_guidance_corpus() -> dict:
+        """Export the guidance corpus built from recorded conflict
+        history: collided definition pairs, their category, and the
+        resolution outcome where resolved. Proposal-side guidance
+        only - nothing in the corpus is certified or served, and
+        serving stays deterministic."""
+        return service.export_guidance_corpus(store_path)
 
     @server.tool()
     def get_term(name: str) -> dict:

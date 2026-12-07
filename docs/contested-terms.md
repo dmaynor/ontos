@@ -150,14 +150,18 @@ the service layer (`service.list_conflict_history`) and the MCP read
 surface (`list_conflict_history` tool), so a later evaluation pass can
 consume it without scraping CLI text or the SQLite file.
 
-Intended uses of that history, when an evaluation pass is built
-(it is **not** built here — no evaluation code and no model calls
-ship with this change):
+Intended uses of that history, now built as the evaluation pass
+(see `contradiction-evaluation.md` — no model calls ship with it
+either):
 
-- identifying further contradictions: clusters of past conflicts are
-  candidates for conflicts nobody has planted a term against yet;
+- identifying further contradictions: clusters of past conflicts by
+  shape motivate a deterministic sweep of the current certified set,
+  whose candidate conflicts are flagged to a human — never contested
+  by the pattern match itself;
 - training/guidance data for the **proposal** step: past mistakes are
-  examples of what a generated draft definition should not do.
+  exported as a corpus of negative examples, and a certify pre-check
+  warns when a term being certified repeats a recorded collision
+  shape or a definition that already lost a conflict.
 
 The boundary is strict: history informs the proposal side only.
 Serving stays deterministic, and no evaluation output becomes a

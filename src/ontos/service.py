@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ontos import evaluate as _evaluate
 from ontos.apex_ask import answer_apex_question
 from ontos.ask import answer_question
 from ontos.store import Store
@@ -63,6 +64,56 @@ def list_conflict_history(
                 continue
             out.append(c.to_dict(store))
         return out
+
+
+def evaluate_conflicts(store_path: str | Path) -> dict:
+    """The contradiction evaluation pass, workstream 1: cluster the
+    recorded conflict history by shape and sweep the CURRENT certified
+    terms for history-motivated candidate conflicts. Read-only - it
+    records nothing, contests nothing, and changes no serving result;
+    candidates are flags for a human, each citing the history entries
+    that motivated it. `corpus_status` is workstream 2's cold-start
+    verdict over the same history."""
+    with Store(store_path) as store:
+        history = [c.to_dict(store) for c in store.list_conflicts(include_resolved=True)]
+        evaluations = [h["evaluation"] for h in history]
+        result = _evaluate.run_evaluation(
+            evaluations, store.list_terms(state="certified")
+        )
+        result["corpus_status"] = _evaluate.build_corpus(history)["status"]
+        return result
+
+
+def export_guidance_corpus(
+    store_path: str | Path, synthetic_ids=None
+) -> dict:
+    """The contradiction evaluation pass, workstream 2: the guidance
+    corpus built from recorded conflict history - collided definition
+    pairs, category, and (for resolved conflicts) the outcome parsed
+    from the recorded resolution action. Proposal-side only: nothing
+    in the corpus is certified, contested, or served. Entries whose
+    ids are declared in `synthetic_ids` (planted/test conflicts) are
+    marked synthetic and excluded from the guidance examples."""
+    with Store(store_path) as store:
+        history = [c.to_dict(store) for c in store.list_conflicts(include_resolved=True)]
+        return _evaluate.build_corpus(history, synthetic_ids=synthetic_ids)
+
+
+def certify_precheck(store_path: str | Path, name: str) -> list[dict]:
+    """Warnings for a certifier about to certify `name`: recorded
+    collision shapes the term touches, and definitions that already
+    lost a resolved conflict. Warnings only - never a block, and
+    read-only. An absent term has no pre-check (certify itself will
+    report the absence)."""
+    with Store(store_path) as store:
+        term = store.get_term(name)
+        if term is None:
+            return []
+        evaluations = [
+            c.evaluation_record(store)
+            for c in store.list_conflicts(include_resolved=True)
+        ]
+        return _evaluate.certify_precheck(term, evaluations)
 
 
 def get_term(store_path: str | Path, name: str) -> dict:

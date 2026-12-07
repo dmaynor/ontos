@@ -8,6 +8,33 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Contradiction evaluation pass (`docs/contradiction-evaluation.md`):
+  conflict history is clustered by shape (source binding, source
+  table, category, proposer-origin pair, certifier pair) and the
+  current certified set is swept deterministically for two candidate
+  types — strict conflicts that were never recorded but match a
+  history shape, and identical duplicates on a recurring-collision
+  binding. Candidates cite the history entries that motivated them
+  and are **flagged for a human only**: the sweep is read-only, makes
+  nothing contested, and changes no served answer. Surfaces:
+  `service.evaluate_conflicts`, the MCP `evaluate_conflicts` tool,
+  and `ontos evaluate`. The history is also exported as a guidance
+  corpus (`ontos corpus`, MCP `export_guidance_corpus`) — collided
+  definition pairs with category and, for resolved conflicts, the
+  outcome parsed from the recorded resolution action — for
+  proposal-side consumers: generate/enrich guidance (negative
+  examples; the export and its integration point ship here, enrich's
+  prompt contract is not rewired) and a **certify pre-check** that
+  warns, without ever blocking, when a term being certified matches a
+  recorded collision shape or carries a definition that already lost
+  a resolved conflict. Planted/synthetic history entries can be
+  declared by id, are marked `synthetic`, and are excluded from the
+  guidance examples. Cold start is stated plainly: both shipped demo
+  stores contain zero recorded conflicts, so the corpus status there
+  is `insufficient-history` and the sweep finds nothing — the
+  machinery is proven on planted test stores, and no history was
+  manufactured. Serving stays deterministic; no model is consulted
+  anywhere in the pass.
 - Contradiction visibility in serving (`docs/contested-terms.md`):
   two certified terms that conflict — same kind, same source binding,
   incompatible certified definition or relationship target — are
