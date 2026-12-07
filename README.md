@@ -78,6 +78,15 @@ reject review. Scripted certification is available with `--accept`,
 certified the term and when. Editing a certified term's definition returns it
 to draft, because the changed text has not been certified.
 
+Certification also checks for **contradictions**: if a term you certify
+conflicts with an already-certified term — same kind, same source binding,
+but an incompatible certified definition — the certify output shows the
+conflict at the decision point, with both definitions and both certifiers.
+Certification is not blocked (you may need to certify the challenger in
+order to resolve the conflict), but the contested state takes effect
+immediately, and it clears only when a human rejects one side, or edits
+and re-certifies one side so it no longer conflicts.
+
 The ontology store defaults to `ontology.db` in the current directory. Use
 the global `--store` option or `ONTOS_STORE` to choose another path.
 
@@ -130,6 +139,17 @@ later slice.
 If a question needs a term that is still a draft, rejected, or absent, Ontos
 refuses it and names the missing terms. There is no bypass flag.
 
+If a question needs a term that is certified but **contested** — another
+certified term conflicts with it — Ontos returns a *contested* result
+instead of an answer: no rows, no SQL, and both sides of the conflict
+(both definitions, both source mappings, both certifiers), never a clean
+answer that silently picks one side. The CLI exit code is 3, as for a
+refusal, with `status: "contested"` distinguishing the two. The full
+contract — the precise conflict definition, detection, resolution, and
+the append-only contradiction history that is retained (in structured,
+machine-evaluable form) after resolution — is in
+[docs/contested-terms.md](docs/contested-terms.md).
+
 ## MCP server
 
 Agents are first-class consumers. Launch the stdio MCP server against the
@@ -141,11 +161,13 @@ same store:
 
 It exposes:
 
-- `ask` — the certified-term question service, including refusals and
-  provenance;
+- `ask` — the certified-term question service, including refusals,
+  contested results, and provenance;
 - `get_term` — one term, labeled with its state (draft lookup is for review,
-  not serving); and
-- `list_terms` — terms, optionally filtered by state.
+  not serving), its open conflicts, and its resolved-conflict history;
+- `list_terms` — terms, optionally filtered by state; and
+- `list_conflict_history` — contradiction history as structured records
+  (open and resolved), the read surface for a later evaluation pass.
 
 The demo proves this surface with the official MCP Python SDK client, not by
 inspecting the server code.
@@ -231,6 +253,9 @@ Shipped in 0.1.0:
   LLM-enriched draft definitions;
 - CLI certification with certifier and timestamp provenance;
 - deterministic CLI questions over certified terms only;
+- contradiction visibility: certified terms that conflict make dependent
+  answers contested (both sides shown) on CLI, service, and MCP alike,
+  with append-only contradiction history retained after resolution;
 - a stdio MCP server exposing ask and term lookup;
 - an end-to-end demo plus automated tests for the gate, answers, provenance,
   and MCP round trip;

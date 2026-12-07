@@ -8,10 +8,13 @@ that record is the provenance every answer carries.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from ontos import conflicts as _conflict_detection
 
 STATES = ("draft", "certified", "rejected")
 KINDS = ("entity", "attribute", "relationship")
@@ -91,7 +94,170 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    term_a TEXT NOT NULL,
+    term_b TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    binding_table TEXT,
+    binding_column TEXT,
+    detail TEXT NOT NULL,
+    detected_at TEXT NOT NULL,
+    detected_by TEXT,
+    term_a_snapshot TEXT,
+    term_b_snapshot TEXT,
+    surfaces_contested TEXT NOT NULL DEFAULT '[]',
+    category TEXT,
+    detection_point TEXT,
+    resolved_at TEXT,
+    resolved_by TEXT,
+    resolution TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS conflicts_open_pair
+    ON conflicts(term_a, term_b) WHERE resolved_at IS NULL;
 """
+
+
+@dataclass
+class Conflict:
+    """A recorded contradiction between two certified terms.
+
+    A conflict is data, not a log line: it is written to the store when
+    detected (at certification time, or at ask time for stores whose
+    terms were certified before detection existed), it persists across
+    opens, and it clears only when a human resolution changes one side
+    (reject, or edit + recertify) so the pair no longer conflicts.
+
+    HISTORY (David, 2026-12-07): resolution never erases the record.
+    The row transitions to a resolved state and is retained permanently
+    as history. Both sides are SNAPSHOTTED at detection time (full term
+    record: definition, source mapping, certification provenance), so
+    a later edit or rejection of one side cannot rewrite what the
+    contradiction was. The record also carries which surfaces it
+    contested (service / cli / mcp), how and by whom it was resolved,
+    and when. There is no deletion path for conflict rows anywhere in
+    the store, the service layer, the CLI, or the MCP server.
+    """
+
+    id: int | None
+    term_a: str
+    term_b: str
+    kind: str
+    binding_table: str | None
+    binding_column: str | None
+    detail: str
+    detected_at: str
+    detected_by: str | None = None
+    term_a_snapshot: str | None = None  # JSON of term_a's record at detection
+    term_b_snapshot: str | None = None  # JSON of term_b's record at detection
+    surfaces_contested: str = "[]"  # JSON list: "service" | "cli" | "mcp"
+    category: str | None = None  # definition-mismatch | target-mismatch
+    detection_point: str | None = None  # certify | ask | detect
+    resolved_at: str | None = None
+    resolved_by: str | None = None
+    resolution: str | None = None
+
+    def involves(self, name: str) -> bool:
+        return name in (self.term_a, self.term_b)
+
+    @property
+    def is_resolved(self) -> bool:
+        return self.resolved_at is not None
+
+    def _side(self, store: "Store", name: str, snapshot: str | None) -> dict:
+        if snapshot:
+            try:
+                return json.loads(snapshot)
+            except ValueError:
+                pass
+        term = store.get_term(name)
+        return term.to_dict() if term else {"name": name, "state": "absent"}
+
+    def to_dict(self, store: "Store") -> dict:
+        """The conflict as recorded: BOTH sides as they stood at
+        detection (definition, source mapping, certification
+        provenance - from the detection-time snapshots, so history
+        cannot be rewritten by later edits), plus the resolution
+        record when resolved. `status` keeps history distinct from
+        current state: "open" contests serving now; "resolved" is
+        history only and contests nothing."""
+        return {
+            "id": self.id,
+            "status": "resolved" if self.is_resolved else "open",
+            "terms": [
+                self._side(store, self.term_a, self.term_a_snapshot),
+                self._side(store, self.term_b, self.term_b_snapshot),
+            ],
+            "kind": self.kind,
+            "binding": {
+                "source_table": self.binding_table,
+                "source_column": self.binding_column,
+            },
+            "detail": self.detail,
+            "category": self.category,
+            "detected_at": self.detected_at,
+            "detected_by": self.detected_by,
+            "detection_point": self.detection_point,
+            "surfaces_contested": json.loads(self.surfaces_contested or "[]"),
+            "resolved_at": self.resolved_at,
+            "resolved_by": self.resolved_by,
+            "resolution": self.resolution,
+            "evaluation": self.evaluation_record(store),
+        }
+
+    def evaluation_record(self, store: "Store") -> dict:
+        """The flat, structured, machine-evaluable form of this
+        conflict - the record a later evaluation pass clusters and
+        learns from without scraping display text or the DB file.
+        Every field is populated from the detection-time snapshots and
+        the resolution record, as far as the store's data supports:
+        both terms' ids/names/definitions/source mappings/proposer
+        origins/certifiers, the conflict category, when and at which
+        detection point it was found, which surfaces it contested, and
+        the resolution (action, resolver, timestamp) when resolved.
+        The certify flow captures no free-text rationale beyond the
+        recorded action and actor; `resolution.action` carries exactly
+        what it captured, nothing invented."""
+        def side(name, snapshot):
+            record = self._side(store, name, snapshot)
+            return {
+                "id": record.get("id"),
+                "name": record.get("name"),
+                "kind": record.get("kind"),
+                "definition": record.get("definition"),
+                "origin": record.get("origin"),  # proposer: llm | template | human
+                "source_table": record.get("source_table"),
+                "source_column": record.get("source_column"),
+                "related_term": record.get("related_term"),
+                "certified_by": record.get("certified_by"),
+                "certified_at": record.get("certified_at"),
+            }
+
+        return {
+            "conflict_id": self.id,
+            "status": "resolved" if self.is_resolved else "open",
+            "category": self.category,
+            "kind": self.kind,
+            "binding": {
+                "source_table": self.binding_table,
+                "source_column": self.binding_column,
+            },
+            "term_a": side(self.term_a, self.term_a_snapshot),
+            "term_b": side(self.term_b, self.term_b_snapshot),
+            "detected_at": self.detected_at,
+            "detection_point": self.detection_point,
+            "detected_by": self.detected_by,
+            "surfaces_contested": json.loads(self.surfaces_contested or "[]"),
+            "resolution": (
+                {
+                    "action": self.resolution,
+                    "resolved_by": self.resolved_by,
+                    "resolved_at": self.resolved_at,
+                }
+                if self.is_resolved
+                else None
+            ),
+        }
 
 
 class Store:
@@ -100,7 +266,25 @@ class Store:
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(_SCHEMA)
+        self._migrate_conflicts_columns()
         self.conn.commit()
+
+    def _migrate_conflicts_columns(self) -> None:
+        """Additive migration for the conflicts table, following this
+        store's existing convention (idempotent CREATE IF NOT EXISTS
+        schema on open; there is no migration framework in the repo).
+        Stores whose conflicts table predates the history columns get
+        them added in place; existing rows are preserved."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(conflicts)")}
+        for column, ddl in (
+            ("term_a_snapshot", "TEXT"),
+            ("term_b_snapshot", "TEXT"),
+            ("surfaces_contested", "TEXT NOT NULL DEFAULT '[]'"),
+            ("category", "TEXT"),
+            ("detection_point", "TEXT"),
+        ):
+            if column not in cols:
+                self.conn.execute(f"ALTER TABLE conflicts ADD COLUMN {column} {ddl}")
 
     def close(self) -> None:
         self.conn.close()
@@ -222,6 +406,10 @@ class Store:
             (by, ts, by, ts, ts, name),
         )
         self.conn.commit()
+        # Certification is a detection point: if the newly certified
+        # term conflicts with an already-certified term, the conflict
+        # is recorded now (the certify surfaces show it to the human).
+        self.record_conflicts_for(name, by)
         return self.get_term(name)  # type: ignore[return-value]
 
     def reject(self, name: str, by: str) -> Term:
@@ -233,6 +421,9 @@ class Store:
             (by, ts, ts, name),
         )
         self.conn.commit()
+        # Rejecting one side is a human resolution: any conflict it was
+        # part of no longer has two certified sides.
+        self._resolve_stale_conflicts(name, by, "term rejected")
         return self.get_term(name)  # type: ignore[return-value]
 
     def edit_definition(self, name: str, definition: str, by: str) -> Term:
@@ -256,7 +447,142 @@ class Store:
                 (definition, ts, name),
             )
         self.conn.commit()
+        # Editing a certified term returns it to draft, so it can no
+        # longer be one side of a certified-vs-certified conflict.
+        self._resolve_stale_conflicts(name, by, "term edited")
         return self.get_term(name)  # type: ignore[return-value]
+
+    # -- conflicts -----------------------------------------------------
+    def _row_to_conflict(self, row: sqlite3.Row) -> Conflict:
+        return Conflict(
+            id=row["id"],
+            term_a=row["term_a"],
+            term_b=row["term_b"],
+            kind=row["kind"],
+            binding_table=row["binding_table"],
+            binding_column=row["binding_column"],
+            detail=row["detail"],
+            detected_at=row["detected_at"],
+            detected_by=row["detected_by"],
+            term_a_snapshot=row["term_a_snapshot"],
+            term_b_snapshot=row["term_b_snapshot"],
+            surfaces_contested=row["surfaces_contested"] or "[]",
+            category=row["category"],
+            detection_point=row["detection_point"],
+            resolved_at=row["resolved_at"],
+            resolved_by=row["resolved_by"],
+            resolution=row["resolution"],
+        )
+
+    def list_conflicts(self, include_resolved: bool = False) -> list[Conflict]:
+        sql = "SELECT * FROM conflicts"
+        if not include_resolved:
+            sql += " WHERE resolved_at IS NULL"
+        sql += " ORDER BY id"
+        return [self._row_to_conflict(r) for r in self.conn.execute(sql)]
+
+    def unresolved_conflicts_for(self, name: str) -> list[Conflict]:
+        return [c for c in self.list_conflicts() if c.involves(name)]
+
+    def conflict_history_for(self, name: str) -> list[Conflict]:
+        """Resolved conflicts involving `name`, oldest first - the
+        term's contradiction HISTORY. History is append-only: entries
+        are never updated after resolution and never deleted."""
+        return [
+            c for c in self.list_conflicts(include_resolved=True)
+            if c.involves(name) and c.is_resolved
+        ]
+
+    def note_contested_surface(self, conflict_id: int, surface: str) -> None:
+        """Record that `surface` ("service" | "cli" | "mcp") returned
+        this conflict as a contested result, so the history shows
+        where the contradiction actually bit."""
+        row = self.conn.execute(
+            "SELECT surfaces_contested FROM conflicts WHERE id = ?", (conflict_id,)
+        ).fetchone()
+        if row is None:
+            return
+        surfaces = json.loads(row["surfaces_contested"] or "[]")
+        if surface not in surfaces:
+            surfaces.append(surface)
+            self.conn.execute(
+                "UPDATE conflicts SET surfaces_contested = ? WHERE id = ?",
+                (json.dumps(surfaces), conflict_id),
+            )
+            self.conn.commit()
+
+    def _record_conflict(
+        self, a: Term, b: Term, detail: str, by: str | None,
+        detection_point: str = "certify",
+    ) -> Conflict:
+        first, second = sorted((a, b), key=lambda t: t.name)
+        for existing in self.list_conflicts():
+            if (existing.term_a, existing.term_b) == (first.name, second.name):
+                return existing
+        key = _conflict_detection.binding_key(first)
+        cur = self.conn.execute(
+            "INSERT INTO conflicts(term_a, term_b, kind, binding_table, "
+            "binding_column, detail, detected_at, detected_by, "
+            "term_a_snapshot, term_b_snapshot, surfaces_contested, "
+            "category, detection_point) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)",
+            (
+                first.name, second.name, first.kind,
+                key[0] if key else None, key[1] if key else None,
+                detail, now_iso(), by,
+                json.dumps(first.to_dict()), json.dumps(second.to_dict()),
+                _conflict_detection.conflict_category(first, second),
+                detection_point,
+            ),
+        )
+        self.conn.commit()
+        row = self.conn.execute(
+            "SELECT * FROM conflicts WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+        return self._row_to_conflict(row)
+
+    def record_conflicts_for(
+        self, name: str, by: str | None, detection_point: str = "certify"
+    ) -> list[Conflict]:
+        """Detect conflicts between the certified term `name` and every
+        other certified term, recording any not yet recorded. Returns
+        the unresolved conflicts involving `name`."""
+        term = self.get_term(name)
+        if term is None or term.state != "certified":
+            return []
+        for other in self.list_terms(state="certified"):
+            detail = _conflict_detection.conflict_detail(term, other)
+            if detail is not None:
+                self._record_conflict(term, other, detail, by, detection_point)
+        return self.unresolved_conflicts_for(name)
+
+    def detect_conflicts(self, by: str | None = None) -> list[Conflict]:
+        """Sweep every certified pair, recording conflicts not yet
+        recorded (e.g. in a store whose terms were certified before
+        detection existed). Returns all unresolved conflicts."""
+        for a, b, detail in _conflict_detection.find_conflicts(self.list_terms()):
+            self._record_conflict(a, b, detail, by, detection_point="detect")
+        return self.list_conflicts()
+
+    def _resolve_stale_conflicts(self, name: str, by: str, action: str) -> None:
+        """After a human changes one side, any recorded conflict whose
+        pair no longer conflicts is marked resolved - never deleted.
+        Conflicts whose pair still conflicts stay open."""
+        for conflict in self.unresolved_conflicts_for(name):
+            a = self.get_term(conflict.term_a)
+            b = self.get_term(conflict.term_b)
+            still = (
+                a is not None and b is not None
+                and a.state == "certified" and b.state == "certified"
+                and _conflict_detection.conflict_detail(a, b) is not None
+            )
+            if not still:
+                self.conn.execute(
+                    "UPDATE conflicts SET resolved_at = ?, resolved_by = ?, "
+                    "resolution = ? WHERE id = ?",
+                    (now_iso(), by, f"{action} ('{name}', by {by})", conflict.id),
+                )
+        self.conn.commit()
 
     def _require(self, name: str) -> Term:
         term = self.get_term(name)

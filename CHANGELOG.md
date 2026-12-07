@@ -8,6 +8,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Contradiction visibility in serving (`docs/contested-terms.md`):
+  two certified terms that conflict — same kind, same source binding,
+  incompatible certified definition or relationship target — are
+  detected at certification time (the certifier sees both definitions,
+  both certifiers; certification is surfaced, not blocked) and at ask
+  time. An answer depending on a contested term returns a structured
+  `contested` result carrying both sides' definitions, source
+  mappings, and certification provenance — never a clean answer, never
+  a silent pick — identically on the service layer, the CLI (`ask`
+  exit 3, as for refusals), and MCP. Conflicts are recorded in the
+  store and clear only by human resolution (reject, or edit +
+  re-certify, one side). **Contradiction history is append-only and
+  retained after resolution, for historical/audit purposes**: both
+  sides are snapshotted at detection, the record carries detection
+  point/time, the surfaces it contested, and the resolution action,
+  resolver, and time; resolved history is kept distinct from current
+  state on every surface, and no operation deletes it. History is
+  also stored in structured, machine-evaluable form (a flat
+  `evaluation` record per conflict, readable via
+  `service.list_conflict_history` and the MCP `list_conflict_history`
+  tool) for a later evaluation pass — intended to identify further
+  contradictions and to inform the proposal step; serving stays
+  deterministic and no evaluation output becomes certified without a
+  human. The evaluation pass itself is not part of this change.
 - FALLSCRIPT kill-criterion experiment (`src/ontos/degrade.py`,
   `scripts/fallscript_experiment.py`, `docs/fallscript-ontos-test.md`):
   precomputed fallback conclusions for certified terms, tested against
