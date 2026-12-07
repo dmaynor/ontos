@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ontos import __version__, apex, sample, service
+from ontos import __version__, apex, evaluate, sample, service
 from ontos.generate import run_generate
 from ontos.store import Store
 
@@ -172,8 +172,24 @@ def _report_conflicts(store: Store, name: str) -> None:
               "re-certified.")
 
 
+def _report_precheck(store: Store, name: str) -> None:
+    """Evaluation-pass pre-check: warn the certifier, before they
+    decide, when the term touches recorded collision history - the
+    historical example is shown. A warning, never a block."""
+    term = store.get_term(name)
+    if term is None:
+        return
+    evaluations = [
+        c.evaluation_record(store)
+        for c in store.list_conflicts(include_resolved=True)
+    ]
+    for warning in evaluate.certify_precheck(term, evaluations):
+        print(f"PRE-CHECK WARNING: {warning['message']}")
+
+
 def _certify_names(store: Store, names: list[str], by: str) -> int:
     for name in names:
+        _report_precheck(store, name)
         try:
             term = store.certify(name, by)
         except KeyError as exc:
@@ -202,6 +218,7 @@ def _certify_interactive(store: Store, by: str) -> int:
         if choice == "q":
             break
         if choice == "a":
+            _report_precheck(store, term.name)
             store.certify(term.name, by)
             print("  certified.")
             _report_conflicts(store, term.name)
@@ -267,6 +284,51 @@ def cmd_ask(args) -> int:
     if result["status"] in ("refused", "contested"):
         return EXIT_REFUSED
     return EXIT_UNSUPPORTED
+
+
+# ------------------------------------------------------------- evaluate
+def cmd_evaluate(args) -> int:
+    result = service.evaluate_conflicts(args.store)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    print(f"Contradiction evaluation: {result['history_count']} recorded "
+          f"conflict(s) in history.")
+    recurring = [c for c in result["clusters"] if c["recurring"]]
+    if recurring:
+        print("Recurring shapes:")
+        for c in recurring:
+            print(f"  - {c['shape']} {c['key']}: {c['count']} conflict(s), "
+                  f"ids {c['conflict_ids']}")
+    if result["candidates"]:
+        print("Candidate suspected conflicts (flagged for a human - "
+              "nothing is contested by this report):")
+        for cand in result["candidates"]:
+            print(f"  - {cand['candidate_type']}: "
+                  f"{' vs '.join(cand['terms'])} "
+                  f"(motivated by history {cand['motivated_by']})")
+            print(f"    {cand['detail']}")
+    else:
+        print("No candidate suspected conflicts.")
+    print(f"Guidance corpus: {result['corpus_status']}")
+    return 0
+
+
+# --------------------------------------------------------------- corpus
+def cmd_corpus(args) -> int:
+    corpus = service.export_guidance_corpus(
+        args.store, synthetic_ids=set(args.synthetic_id or [])
+    )
+    text = json.dumps(corpus, indent=2)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        print(f"Guidance corpus written to {args.out}: "
+              f"{corpus['entry_count']} entr(ies), "
+              f"{len(corpus['guidance_examples'])} guidance example(s), "
+              f"status {corpus['status']}.")
+    else:
+        print(text)
+    return 0
 
 
 # ------------------------------------------------------------ mcp-serve
@@ -557,6 +619,26 @@ def build_parser() -> argparse.ArgumentParser:
                    help="workspace directory (reset on each run; default: apex-demo-workspace)")
     p.add_argument("--certifier", default="Demo Certifier")
     p.set_defaults(fn=cmd_demo_apex)
+
+    p = sub.add_parser(
+        "evaluate",
+        help="evaluation pass: cluster conflict history, flag candidate "
+             "conflicts (read-only, proposal-side)",
+    )
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_evaluate)
+
+    p = sub.add_parser(
+        "corpus",
+        help="export the guidance corpus built from conflict history "
+             "(proposal-side only)",
+    )
+    p.add_argument("--out", default=None, help="write the corpus JSON to this file")
+    p.add_argument("--synthetic-id", type=int, action="append", default=None,
+                   metavar="ID",
+                   help="declare a conflict-history id as planted/synthetic "
+                        "(repeatable); it is marked and excluded from guidance")
+    p.set_defaults(fn=cmd_corpus)
 
     p = sub.add_parser("mcp-serve", help="run the MCP server (stdio)")
     p.set_defaults(fn=cmd_mcp_serve)
