@@ -1,9 +1,11 @@
 """The Ontos CLI: sample, apex-sample, generate, certify, terms, ask,
 demo, demo-apex, mcp-serve.
 
-Exit codes for `ask`: 0 = answered, 3 = refused (uncertified terms),
-4 = unsupported question shape. A refusal is the gate working, not an
-error - but scripts should be able to tell the difference.
+Exit codes for `ask`: 0 = answered, 3 = refused (uncertified terms, or
+a contested term - the result's `status` field distinguishes
+"refused" from "contested"), 4 = unsupported question shape. A refusal
+is the gate working, not an error - but scripts should be able to tell
+the difference.
 """
 
 from __future__ import annotations
@@ -118,12 +120,17 @@ def cmd_certify(args) -> int:
             return _certify_names(store, args.accept, by)
         if args.reject:
             for name in args.reject:
+                open_before = len(store.unresolved_conflicts_for(name))
                 try:
                     store.reject(name, by)
                     print(f"rejected: {name} (by {by})")
                 except KeyError as exc:
                     print(f"error: {exc}", file=sys.stderr)
                     return 1
+                if open_before:
+                    remaining = len(store.unresolved_conflicts_for(name))
+                    print(f"  resolved {open_before - remaining} conflict(s) "
+                          f"involving {name}.")
             return 0
         if args.edit:
             name, definition = args.edit
@@ -135,6 +142,7 @@ def cmd_certify(args) -> int:
             note = " (was certified - returned to draft; re-certify to serve it)" \
                 if term.state == "draft" else ""
             print(f"edited: {name} - definition updated by {by}{note}")
+            _report_conflicts(store, name)
             return 0
         # No scripted action: interactive review, terminals only.
         if not sys.stdin.isatty():
@@ -148,6 +156,22 @@ def cmd_certify(args) -> int:
         return _certify_interactive(store, by)
 
 
+def _report_conflicts(store: Store, name: str) -> None:
+    """Surface, at the decision point, every unresolved conflict a
+    term is part of - both definitions, both certifiers - so the human
+    certifying or resolving sees exactly what is contested."""
+    for conflict in store.unresolved_conflicts_for(name):
+        a, b = conflict.to_dict(store)["terms"]
+        print(f"CONTESTED: '{a['name']}' and '{b['name']}' are both certified "
+              f"and conflict.")
+        for side in (a, b):
+            print(f"  - {side['name']}: \"{side['definition']}\" "
+                  f"(certified by {side['certified_by']} at {side['certified_at']})")
+        print("  Answers depending on either term will be returned as "
+              "CONTESTED until one side is rejected or edited and "
+              "re-certified.")
+
+
 def _certify_names(store: Store, names: list[str], by: str) -> int:
     for name in names:
         try:
@@ -156,6 +180,7 @@ def _certify_names(store: Store, names: list[str], by: str) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print(f"certified: {term.name} (by {term.certified_by} at {term.certified_at})")
+        _report_conflicts(store, term.name)
     return 0
 
 
@@ -179,6 +204,7 @@ def _certify_interactive(store: Store, by: str) -> int:
         if choice == "a":
             store.certify(term.name, by)
             print("  certified.")
+            _report_conflicts(store, term.name)
         elif choice == "r":
             store.reject(term.name, by)
             print("  rejected.")
@@ -193,6 +219,7 @@ def _certify_interactive(store: Store, by: str) -> int:
                 if again == "y":
                     store.certify(term.name, by)
                     print("  edited and certified.")
+                    _report_conflicts(store, term.name)
                 else:
                     print("  edited; still a draft.")
         else:
@@ -230,14 +257,14 @@ def _render_ask_text(result: dict) -> str:
 
 
 def cmd_ask(args) -> int:
-    result = service.ask(args.store, args.question)
+    result = service.ask(args.store, args.question, surface="cli")
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         print(_render_ask_text(result))
     if result["status"] == "answered":
         return EXIT_ANSWERED
-    if result["status"] == "refused":
+    if result["status"] in ("refused", "contested"):
         return EXIT_REFUSED
     return EXIT_UNSUPPORTED
 

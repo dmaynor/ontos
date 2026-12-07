@@ -10,6 +10,11 @@ is the product - free-form natural-language-to-SQL is a later slice.
 If a needed term is a draft, rejected, or absent, the answer is a refusal
 that names the term and its state. There is no flag to bypass this.
 
+If a needed term is certified but *contested* - another certified term
+conflicts with it (see ontos.conflicts for the precise definition) - the
+answer is a CONTESTED result carrying both sides of the conflict, never
+a clean answer that silently picks one side.
+
 Slice-1 assumptions, stated plainly: join targets are surrogate ``id``
 primary keys, and serving executes against SQLite sources (Postgres
 metadata ingest exists; Postgres serving is a later slice).
@@ -121,6 +126,59 @@ def required_terms(intent: Intent) -> list[str]:
         }
         return chain.get(intent.entity or "finding", [])
     return []
+
+
+def contested_check(store: Store, used_terms: list, surface: str = "service") -> dict | None:
+    """Ask-time contradiction detection.
+
+    For every certified term an answer depends on, look for a recorded
+    (or newly detectable) conflict with another certified term. If any
+    needed term is contested, the answer must not present as settled:
+    the caller returns the CONTESTED result built here, carrying both
+    sides of each conflict - definition, source mapping, and
+    certification provenance for each.
+
+    Detection also runs here (not only at certification time) so a
+    store whose terms were certified before conflict recording existed
+    is caught on first ask; a conflict first seen here is recorded
+    with detected_by='ask'.
+    """
+    contested = []
+    for term in used_terms:
+        conflicts = store.record_conflicts_for(term.name, by="ask", detection_point="ask")
+        if conflicts:
+            for c in conflicts:
+                store.note_contested_surface(c.id, surface)
+            contested.append(
+                {
+                    "name": term.name,
+                    "conflicts": [c.to_dict(store) for c in conflicts],
+                }
+            )
+    if not contested:
+        return None
+    lines = []
+    for entry in contested:
+        for conflict in entry["conflicts"]:
+            a, b = conflict["terms"]
+            lines.append(
+                f"- '{a['name']}': \"{a['definition']}\" "
+                f"(certified by {a['certified_by']} at {a['certified_at']})"
+            )
+            lines.append(
+                f"- '{b['name']}': \"{b['definition']}\" "
+                f"(certified by {b['certified_by']} at {b['certified_at']})"
+            )
+    names = ", ".join(entry["name"] for entry in contested)
+    note = (
+        f"Contested: this question depends on certified term(s) that are "
+        f"in conflict with other certified terms: {names}. Both sides are "
+        f"certified, so Ontos will not silently pick one:\n"
+        + "\n".join(lines)
+        + "\nResolve the conflict by rejecting one side, or editing and "
+        "re-certifying one side, with `ontos certify` - then ask again."
+    )
+    return {"contested_terms": contested, "note": note}
 
 
 def _table(store: Store, term_name: str) -> str:
@@ -257,7 +315,7 @@ def _format_answer(intent: Intent, rows: list[dict]) -> str:
     return ""
 
 
-def answer_question(store: Store, question: str) -> dict:
+def answer_question(store: Store, question: str, surface: str = "service") -> dict:
     """Answer `question` against the store's source, certified terms only."""
     result: dict = {
         "question": question,
@@ -268,6 +326,7 @@ def answer_question(store: Store, question: str) -> dict:
         "params": [],
         "terms_used": [],
         "missing_terms": [],
+        "contested_terms": [],
         "note": "",
     }
     entities = [t.name for t in store.list_terms(kind="entity")]
@@ -302,6 +361,14 @@ def answer_question(store: Store, question: str) -> dict:
             f"- certify them with `ontos certify` and ask again."
         )
         result["answer"] = result["note"]
+        return result
+
+    contested = contested_check(store, used_terms, surface=surface)
+    if contested is not None:
+        result["status"] = "contested"
+        result["contested_terms"] = contested["contested_terms"]
+        result["note"] = contested["note"]
+        result["answer"] = contested["note"]
         return result
 
     source = store.get_meta("source")

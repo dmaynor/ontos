@@ -20,6 +20,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
+from ontos.ask import contested_check
 from ontos.ingest import source_kind, sqlite_path
 from ontos.store import Store
 
@@ -252,7 +253,7 @@ def _source_models(store: Store) -> list[str]:
         return []
 
 
-def answer_apex_question(store: Store, question: str) -> dict | None:
+def answer_apex_question(store: Store, question: str, surface: str = "service") -> dict | None:
     """Answer an APEX-shaped question, certified terms only.
 
     Returns None when the question carries no APEX intent, so the caller
@@ -271,6 +272,7 @@ def answer_apex_question(store: Store, question: str) -> dict | None:
         "params": [],
         "terms_used": [],
         "missing_terms": [],
+        "contested_terms": [],
         "note": "",
     }
     if intent.shape == "model_history" and intent.model is None:
@@ -302,6 +304,14 @@ def answer_apex_question(store: Store, question: str) -> dict | None:
             f"- certify them with `ontos certify` and ask again."
         )
         result["answer"] = result["note"]
+        return result
+
+    contested = contested_check(store, used_terms, surface=surface)
+    if contested is not None:
+        result["status"] = "contested"
+        result["contested_terms"] = contested["contested_terms"]
+        result["note"] = contested["note"]
+        result["answer"] = contested["note"]
         return result
 
     source = store.get_meta("source")
