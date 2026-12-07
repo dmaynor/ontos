@@ -8,6 +8,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- FALLSCRIPT kill-criterion experiment (`src/ontos/degrade.py`,
+  `scripts/fallscript_experiment.py`, `docs/fallscript-ontos-test.md`):
+  precomputed fallback conclusions for certified terms, tested against
+  reconstruction from the provenance/dependency graph under missing,
+  invalidated, and contradictory evidence loss (kept strictly
+  separate). Result: **LOSE** — reconstruction served more correct
+  conclusions; precomputation's measured advantages were lower
+  reconstruction effort (proxy) and guaranteed contradiction
+  visibility. The degradation module is experimental and does not
+  change certified serving.
 - Test-driven development discipline in `CONTRIBUTING.md`: Ontos
   adopts the Cheddar Verification invariants INV-060–062 by reference
   and hash (per cheddar_framework ADR-002) — behaviour changes start
